@@ -31,12 +31,18 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 
 public class Caster extends Zombie {
-    public static final int STORM = 0, EMBER = 1, ADAPT = 2, ELEMENT = 3, COMMAND = 4, GLOOM = 5;
+    public static final int STORM = 0, EMBER = 1, ADAPT = 2, ELEMENT = 3, COMMAND = 4, GLOOM = 5, TELE = 6, SLASH = 7, GRAVITY = 8;
     public static final String[] NAMES = {"Tempest Oracle", "Ember Tyrant",
-            "The Adapter", "Element Sovereign", "Command Overlord", "Gloom King"};
-    private static final double RADIUS = 30;
-    // Domain length in ticks (20 = 1 second), in the same order as NAMES
-    private static final int[] DURATION = {160, 240, 300, 220, 140, 200};
+            "The Adapter", "Element Sovereign", "Command Overlord", "Gloom King",
+            "Mind Puppeteer", "Blade Reaver", "Gravity Warden"};
+    // Domain settings, same order as NAMES. Duration in ticks (20 = 1 second)
+    private static final int[] DURATION = {160, 240, 300, 220, 200, 200, 180, 200, 240};
+    private static final double[] RADII = {60, 45, 40, 70, 90, 50, 65, 55, 80};
+    private static final boolean[] CLOSED = {false, true, true, false, false, true, false, false, true};
+    private static final String[] DOMAINS = {"Endless Thunder", "Ashen Furnace", "Hall of Evolution",
+            "Elemental World", "Root Console", "Kingdom of Night", "Puppet Theater",
+            "Thousand Cuts", "Collapsing Star"};
+    private int noRegen;
     private final Set<UUID> trapped = new HashSet<>();
     private double cx, cz;
 
@@ -72,6 +78,7 @@ public class Caster extends Zombie {
         if (tickCount % 3 == 0) aura(level);
         if (getMainHandItem().isEmpty()) equip();
         boolean enraged = getHealth() < getMaxHealth() / 2;
+        if (noRegen > 0) noRegen--;
         if (tickCount % 20 == 0) heal(enraged ? 4 : 2);
         LivingEntity t = getTarget();
 
@@ -85,8 +92,9 @@ public class Caster extends Zombie {
             cx = getX();
             cz = getZ();
             setHealth(getHealth() * 0.9F); // price: 10% of current health
-            domainCooldown = enraged ? 300 : 500;
-            say(level, "Domain Expansion: " + NAMES[kind]);
+            domainCooldown = enraged ? 1500 : 1800;
+            noRegen = 1200; // no healing for 1 minute
+            say(level, NAMES[kind] + " - Domain: " + DOMAINS[kind]);
         }
 
         if (t == null || tickCount % (enraged ? 25 : 40) != 0) return;
@@ -94,7 +102,10 @@ public class Caster extends Zombie {
         switch (kind) {
             case STORM -> element(level, t, 3);
             case EMBER -> element(level, t, 0);
-            case COMMAND -> command(level, t, skill % 5);
+            case COMMAND -> command(level, t, skill % 6);
+            case TELE -> telekinesis(level, t, skill % 3);
+            case SLASH -> slash(level, t, skill % 3);
+            case GRAVITY -> gravity(level, t, skill % 3);
             case GLOOM -> {
                 t.addEffect(new MobEffectInstance(MobEffects.WITHER, 80, 2));
                 level.sendParticles(ParticleTypes.SQUID_INK, t.getX(), t.getY() + 1, t.getZ(), 120, 0.7, 1, 0.7, 0.1);
@@ -151,53 +162,169 @@ public class Caster extends Zombie {
                 t.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 100, 0));
                 t.addEffect(new MobEffectInstance(MobEffects.WITHER, 100, 2));
             }
+            case 4 -> {
+                say(level, "> /summon fireball @target");
+                for (int i = -2; i <= 2; i++) beam(level, ParticleTypes.FLAME, t, i);
+                t.igniteForSeconds(10);
+                hit(level, t, 24);
+            }
             default -> {
                 say(level, "> /damage @target");
                 level.sendParticles(ParticleTypes.EXPLOSION, t.getX(), t.getY() + 1, t.getZ(), 20, 1, 1, 1, 0);
-                hit(level, t, Math.max(12, t.getHealth() * 0.5F));
+                hit(level, t, Math.max(20, t.getHealth() * 0.6F));
             }
         }
     }
 
     private void tickDomain(ServerLevel level) {
         domainTicks--;
+        double radius = RADII[kind];
+        var particle = switch (kind) {
+            case STORM, TELE -> ParticleTypes.END_ROD;
+            case EMBER, COMMAND -> ParticleTypes.FLAME;
+            case SLASH -> ParticleTypes.CRIT;
+            case GLOOM -> ParticleTypes.SQUID_INK;
+            case GRAVITY -> ParticleTypes.PORTAL;
+            default -> ParticleTypes.SOUL_FIRE_FLAME;
+        };
         if (domainTicks % 10 == 0) {
-            for (int a = 0; a < 360; a += 4) {
-                double r = Math.toRadians(a);
-                level.sendParticles(ParticleTypes.END_ROD, cx + Math.cos(r) * RADIUS,
-                        getY() + 2, cz + Math.sin(r) * RADIUS, 4, 0, 2, 0, 0);
+            if (CLOSED[kind]) { // wall
+                for (int a = 0; a < 360; a += 3) {
+                    double r = Math.toRadians(a);
+                    level.sendParticles(particle, true, false, cx + Math.cos(r) * radius,
+                            getY() + 3, cz + Math.sin(r) * radius, 5, 0, 3, 0, 0);
+                }
+            }
+            for (int i = 0; i < 150; i++) { // sky inside the domain
+                level.sendParticles(particle, true, false, cx + (random.nextDouble() - 0.5) * radius,
+                        getY() + 2 + random.nextDouble() * 12,
+                        cz + (random.nextDouble() - 0.5) * radius, 1, 0, 0, 0, 0);
             }
         }
         List<LivingEntity> victims = level.getEntitiesOfClass(LivingEntity.class,
-                getBoundingBox().inflate(RADIUS), v -> v != this
-                        && !(v instanceof Caster)
-                        && distanceToSqr(v) <= RADIUS * RADIUS
-                        && !(v instanceof Player p && (p.isCreative() || p.isSpectator())));
-        // Barrier: whoever has been inside is pulled back until the domain closes
-        for (LivingEntity v : victims) trapped.add(v.getUUID());
-        trapped.add(getUUID());
-        for (UUID id : trapped) {
-            if (level.getEntity(id) instanceof LivingEntity v && v.isAlive()
-                    && !(v instanceof Player p && (p.isCreative() || p.isSpectator()))) {
-                double dx = v.getX() - cx, dz = v.getZ() - cz;
-                double dist = Math.sqrt(dx * dx + dz * dz);
-                if (dist > RADIUS - 1) {
-                    double f = (RADIUS - 2) / dist;
-                    v.teleportTo(cx + dx * f, v.getY(), cz + dz * f);
+                getBoundingBox().inflate(radius), v -> v != this && !(v instanceof Caster)
+                        && distanceToSqr(v) <= radius * radius && canAffect(v));
+        if (CLOSED[kind]) {
+            for (LivingEntity v : victims) trapped.add(v.getUUID());
+            trapped.add(getUUID());
+            for (UUID id : trapped) {
+                if (level.getEntity(id) instanceof LivingEntity v && v.isAlive() && canAffect(v)) {
+                    double dx = v.getX() - cx, dz = v.getZ() - cz;
+                    double dist = Math.sqrt(dx * dx + dz * dz);
+                    if (dist > radius - 1) {
+                        double f = (radius - 2) / dist;
+                        v.teleportTo(cx + dx * f, v.getY(), cz + dz * f);
+                    }
                 }
             }
         }
         for (LivingEntity v : victims) {
-            // Stun: players are slowed hard, mobs are fully frozen
-            v.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 20, 6));
-            v.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 20, 2));
-            v.setTicksFrozen(200);
-            if (v instanceof Mob mob) {
-                mob.getNavigation().stop();
-                mob.setDeltaMovement(0, Math.min(0, mob.getDeltaMovement().y), 0);
+            v.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 20, 4));
+            if (v instanceof Mob mob) mob.getNavigation().stop();
+            if (domainTicks % 20 != 0) continue;
+            float damage = 3;
+            switch (kind) {
+                case STORM -> {
+                    if (random.nextInt(3) == 0) element(level, v, 3);
+                }
+                case EMBER -> v.igniteForSeconds(3);
+                case ADAPT -> v.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 3));
+                case ELEMENT -> element(level, v, (domainTicks / 20) % 3);
+                case COMMAND -> {
+                    beam(level, ParticleTypes.FLAME, v, 0);
+                    v.igniteForSeconds(4);
+                    damage = 5;
+                }
+                case GLOOM -> {
+                    v.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 60, 0));
+                    v.addEffect(new MobEffectInstance(MobEffects.WITHER, 40, 1));
+                }
+                case TELE -> v.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 15, 2));
+                case SLASH -> {
+                    level.sendParticles(ParticleTypes.SWEEP_ATTACK, v.getX(), v.getY() + 1, v.getZ(), 6, 0.6, 0.6, 0.6, 0);
+                    damage = 6;
+                }
+                default -> pull(v, cx, cz, 0.8);
             }
-            if (domainTicks % 20 == 0) hit(level, v, 3);
+            hit(level, v, damage);
         }
+    }
+
+    private boolean canAffect(LivingEntity v) {
+        return !(v instanceof Player p && (p.isCreative() || p.isSpectator()));
+    }
+
+    private void pull(LivingEntity v, double x, double z, double strength) {
+        double dx = x - v.getX(), dz = z - v.getZ();
+        double d = Math.max(1, Math.sqrt(dx * dx + dz * dz));
+        v.push(dx / d * strength, 0, dz / d * strength);
+        v.hurtMarked = true;
+    }
+
+    private void beam(ServerLevel level, net.minecraft.core.particles.SimpleParticleType p, LivingEntity t, int spread) {
+        for (int i = 1; i <= 24; i++) {
+            double f = i / 24.0;
+            double bend = Math.sin(f * Math.PI) * spread;
+            level.sendParticles(p, true, false, getX() + (t.getX() - getX()) * f + bend,
+                    getY() + 2 + (t.getY() - getY() - 1) * f,
+                    getZ() + (t.getZ() - getZ()) * f + bend, 3, 0.1, 0.1, 0.1, 0);
+        }
+    }
+
+    private List<LivingEntity> near(ServerLevel level, double range) {
+        return level.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(range),
+                v -> v != this && !(v instanceof Caster) && canAffect(v));
+    }
+
+    private void telekinesis(ServerLevel level, LivingEntity t, int move) {
+        beam(level, ParticleTypes.END_ROD, t, 0);
+        if (move == 0) {        // Lift
+            t.push(0, 1.6, 0);
+        } else if (move == 1) { // Slam
+            t.push(0, -2.5, 0);
+        } else {                // Fling
+            pull(t, getX(), getZ(), -2.5);
+            t.push(0, 0.6, 0);
+        }
+        t.hurtMarked = true;
+        hit(level, t, 15);
+    }
+
+    private void slash(ServerLevel level, LivingEntity t, int move) {
+        if (move == 0) {        // Triple Fang
+            for (int i = 0; i < 3; i++) hit(level, t, 7);
+        } else if (move == 1) { // Crimson Circle
+            for (LivingEntity v : near(level, 10)) hit(level, v, 16);
+            level.sendParticles(ParticleTypes.SWEEP_ATTACK, getX(), getY() + 1, getZ(), 60, 5, 0.5, 5, 0);
+        } else {                // Long Edge
+            beam(level, ParticleTypes.CRIT, t, 0);
+            hit(level, t, 22);
+        }
+        level.sendParticles(ParticleTypes.SWEEP_ATTACK, t.getX(), t.getY() + 1, t.getZ(), 12, 0.8, 0.8, 0.8, 0);
+    }
+
+    private void gravity(ServerLevel level, LivingEntity t, int move) {
+        if (move == 0) {        // Singularity: drag everyone in
+            for (LivingEntity v : near(level, 20)) {
+                pull(v, getX(), getZ(), 1.8);
+                hit(level, v, 10);
+            }
+        } else if (move == 1) { // Repulse: blast everyone away
+            for (LivingEntity v : near(level, 12)) {
+                pull(v, getX(), getZ(), -3);
+                hit(level, v, 12);
+            }
+        } else {                // Dark Orb
+            beam(level, ParticleTypes.PORTAL, t, 0);
+            level.sendParticles(ParticleTypes.EXPLOSION, t.getX(), t.getY() + 1, t.getZ(), 15, 1.5, 1.5, 1.5, 0);
+            hit(level, t, 24);
+        }
+        level.sendParticles(ParticleTypes.PORTAL, getX(), getY() + 1, getZ(), 300, 3, 2, 3, 1);
+    }
+
+    @Override
+    public void heal(float amount) {
+        if (noRegen <= 0) super.heal(amount);
     }
 
     private void aura(ServerLevel level) {
@@ -206,7 +333,9 @@ public class Caster extends Zombie {
             case EMBER -> ParticleTypes.FLAME;
             case ADAPT -> ParticleTypes.ENCHANT;
             case ELEMENT -> ParticleTypes.SOUL_FIRE_FLAME;
-            case COMMAND -> ParticleTypes.PORTAL;
+            case COMMAND, GRAVITY -> ParticleTypes.PORTAL;
+            case TELE -> ParticleTypes.END_ROD;
+            case SLASH -> ParticleTypes.CRIT;
             default -> ParticleTypes.SQUID_INK;
         };
         level.sendParticles(particle, getX(), getY() + getBbHeight() / 2, getZ(),
@@ -223,6 +352,9 @@ public class Caster extends Zombie {
             case ADAPT -> Items.SHIELD;
             case ELEMENT -> Items.END_ROD;
             case COMMAND -> Items.COMMAND_BLOCK;
+            case TELE -> Items.BOOK;
+            case SLASH -> Items.NETHERITE_AXE;
+            case GRAVITY -> Items.ENDER_EYE;
             default -> Items.NETHERITE_SWORD;
         };
         setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(item));
@@ -251,6 +383,7 @@ public class Caster extends Zombie {
     }
 
     private void hit(ServerLevel level, LivingEntity t, float damage) {
+        t.invulnerableTime = 0;
         t.hurtServer(level, damageSources().indirectMagic(this, this), damage);
     }
 

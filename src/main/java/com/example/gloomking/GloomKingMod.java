@@ -17,6 +17,9 @@ public class GloomKingMod implements ModInitializer {
     public static final EntityType<Caster> SOVEREIGN = caster("element_sovereign", 3);
     public static final EntityType<Caster> OVERLORD = caster("command_overlord", 4);
     public static final EntityType<Caster> GLOOM_KING = caster("gloom_king", 5);
+    public static final EntityType<Caster> PUPPETEER = caster("mind_puppeteer", 6);
+    public static final EntityType<Caster> REAVER = caster("blade_reaver", 7);
+    public static final EntityType<Caster> WARDEN = caster("gravity_warden", 8);
 
     private static EntityType<Caster> caster(String name, int kind) {
         ResourceKey<EntityType<?>> key = ResourceKey.create(
@@ -34,5 +37,8 @@ public class GloomKingMod implements ModInitializer {
         FabricDefaultAttributeRegistry.register(SOVEREIGN, Caster.attributes(1.8));
         FabricDefaultAttributeRegistry.register(OVERLORD, Caster.attributes(1.6));
         FabricDefaultAttributeRegistry.register(GLOOM_KING, Caster.attributes(2.4));
+        FabricDefaultAttributeRegistry.register(PUPPETEER, Caster.attributes(1.6));
+        FabricDefaultAttributeRegistry.register(REAVER, Caster.attributes(1.7));
+        FabricDefaultAttributeRegistry.register(WARDEN, Caster.attributes(1.9));
     }
 }
