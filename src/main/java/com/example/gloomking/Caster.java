@@ -1,6 +1,10 @@
 package com.example.gloomking;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -43,9 +47,9 @@ public class Caster extends Zombie {
             "Element Sovereign", "Command Overlord", "Gloom King", "Mind Puppeteer",
             "Blade Reaver", "Gravity Warden"};
     // Damage multiplier decides the rank: 1.0 = B, 1.2 = A, 1.4 = S, 1.6 = SS
-    private static final float[] POWER = {1.0F, 1.0F, 1.4F, 1.2F, 1.4F, 1.6F, 1.2F, 1.4F, 1.6F};
+    private static final float[] POWER = {1.0F, 1.0F, 1.2F, 1.2F, 1.4F, 1.6F, 1.2F, 1.4F, 1.2F};
     private static final int[] DURATION = {160, 240, 300, 220, 200, 200, 180, 200, 240};
-    private static final double[] RADII = {60, 45, 40, 70, 90, 50, 65, 55, 80};
+    private static final double[] RADII = {20, 18, 16, 22, 24, 18, 20, 18, 18};
     private static final boolean[] CLOSED = {false, true, true, false, false, true, false, false, true};
     private static final String[] DOMAINS = {"Endless Thunder", "Ashen Furnace", "Hall of Evolution",
             "Elemental World", "Root Console", "Kingdom of Night", "Puppet Theater",
@@ -60,6 +64,10 @@ public class Caster extends Zombie {
             {"Triple Fang", "Crimson Circle", "Long Edge", "Hamstring"},
             {"Singularity", "Repulse", "Crushing Weight", "Dark Orb"}};
 
+    private static final List<Caster> ACTIVE = new ArrayList<>();
+    private static final int ARENA = 20;
+    private boolean hasHome;
+    private int homeX, homeY, homeZ;
     private final int kind;
     private final ServerBossEvent bar;
     private final Map<String, Integer> learned = new HashMap<>();
@@ -119,8 +127,11 @@ public class Caster extends Zombie {
     @Override
     protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
+        minions.removeIf(id -> !(level.getEntity(id) instanceof LivingEntity m && m.isAlive()));
+        if (!hasHome) buildTemple(level);
+        stayHome();
         bar.setProgress(getHealth() / getMaxHealth());
-        if (tickCount % 3 == 0) aura(level);
+        if (tickCount % 10 == 0) aura(level);
         if (getMainHandItem().isEmpty()) equip();
         if (noRegen > 0) noRegen--;
         if (tickCount % 20 == 0) heal(1);
@@ -135,7 +146,9 @@ public class Caster extends Zombie {
             tickDomain(level);
         } else if (domainCooldown > 0) {
             domainCooldown--;
-        } else if (t != null && getHealth() <= getMaxHealth() / 2) {
+        } else if (t != null && getHealth() <= getMaxHealth() / 2
+                && activeDomains() < 2) {
+            ACTIVE.add(this);
             domainTicks = DURATION[kind];
             domainCooldown = 1800;
             noRegen = 1200;
@@ -182,7 +195,7 @@ public class Caster extends Zombie {
             case 13 -> { t.setTicksFrozen(240); effect(t,MobEffects.SLOWNESS,4,2); line(level,ParticleTypes.SNOWFLAKE,t); hit(level,t,d*0.8F); }
             case 14 -> { for (var e : around(level,t,4)) { move(e,0,0.9,0); hit(level,e,d*0.8F); } fx(level,ParticleTypes.EXPLOSION,t,8); }
             case 15 -> { for (var e : around(level,this,9)) pull(e,getX(),getZ(),-1.8); Design.ring(level,ParticleTypes.BUBBLE_POP,getX(),getY()+1,getZ(),9); }
-            case 16 -> { for (int i=0;i<3;i++) { var z=EntityType.ZOMBIE.spawn(level,blockPosition(),EntitySpawnReason.MOB_SUMMONED); if (z!=null) minions.add(z.getUUID()); } }
+            case 16 -> { for (int i=0;i<3 && minions.size()<6;i++) { var z=EntityType.ZOMBIE.spawn(level,blockPosition(),EntitySpawnReason.MOB_SUMMONED); if (z!=null) minions.add(z.getUUID()); } }
             case 17 -> { for (int i=-2;i<=2;i++) beam(level,ParticleTypes.FLAME,t,i); t.igniteForSeconds(4); hit(level,t,d); }
             case 18 -> { t.teleportTo(getX()+1.5,getY(),getZ()); fx(level,ParticleTypes.PORTAL,t,100); }
             case 19 -> { if (level.getBlockState(t.blockPosition()).isAir()) level.setBlockAndUpdate(t.blockPosition(),Blocks.COBWEB.defaultBlockState()); }
@@ -198,10 +211,10 @@ public class Caster extends Zombie {
             case 29 -> { for (var e : around(level,this,6)) hit(level,e,d); Design.ring(level,ParticleTypes.SWEEP_ATTACK,getX(),getY()+1,getZ(),5); }
             case 30 -> { line(level,ParticleTypes.CRIT,t); hit(level,t,d*1.2F); }
             case 31 -> { effect(t,MobEffects.SLOWNESS,4,2); effect(t,MobEffects.MINING_FATIGUE,4,0); hit(level,t,d*0.5F); }
-            case 32 -> { for (var e : around(level,this,16)) pull(e,getX(),getZ(),1.4); fx(level,ParticleTypes.PORTAL,this,300); }
+            case 32 -> { for (var e : around(level,this,16)) pull(e,getX(),getZ(),0.8); fx(level,ParticleTypes.PORTAL,this,300); }
             case 33 -> { for (var e : around(level,this,8)) { pull(e,getX(),getZ(),-2); hit(level,e,d*0.6F); } fx(level,ParticleTypes.EXPLOSION,this,10); }
             case 34 -> { effect(t,MobEffects.SLOWNESS,3,5); move(t,0,-1,0); effect(t,MobEffects.HUNGER,6,1); hit(level,t,d*0.7F); }
-            case 35 -> { beam(level,ParticleTypes.PORTAL,t,0); for (var e : around(level,t,4)) hit(level,e,d*1.2F); }
+            case 35 -> { beam(level,ParticleTypes.PORTAL,t,0); for (var e : around(level,t,3)) hit(level,e,d*0.9F); }
             default -> { }
         }
     }
@@ -209,16 +222,19 @@ public class Caster extends Zombie {
     private void tickDomain(ServerLevel level) {
         domainTicks--;
         double radius = RADII[kind];
-        if (domainTicks % 10 == 0) {
-            Design.draw(level, cx, cy, cz, radius, kind, domainTicks, CLOSED[kind]);
+        if (domainTicks % 20 == 0) {
+            Caster r = rival();
+            Design.draw(level, cx, cy, cz, radius, kind, domainTicks, CLOSED[kind],
+                    r == null ? Double.NaN : r.cx, r == null ? Double.NaN : r.cz);
         }
+        if (domainTicks % 10 != 0) return; // scan creatures twice a second, not every tick
         List<LivingEntity> victims = level.getEntitiesOfClass(LivingEntity.class,
-                getBoundingBox().inflate(radius), v -> isEnemy(v) && distanceToSqr(v) <= radius * radius && canAffect(v));
+                getBoundingBox().inflate(radius), v -> isEnemy(v) && v.distanceToSqr(cx, v.getY(), cz) <= radius * radius && ownSide(v) && canAffect(v));
         if (CLOSED[kind]) {
             for (LivingEntity v : victims) trapped.add(v.getUUID());
             trapped.add(getUUID());
             for (UUID id : trapped) {
-                if (level.getEntity(id) instanceof LivingEntity v && v.isAlive() && canAffect(v)) {
+                if (level.getEntity(id) instanceof LivingEntity v && v.isAlive() && canAffect(v) && ownSide(v)) {
                     double dx = v.getX() - cx, dz = v.getZ() - cz;
                     double dist = Math.sqrt(dx * dx + dz * dz);
                     if (dist > radius - 1) {
@@ -234,12 +250,12 @@ public class Caster extends Zombie {
             if (domainTicks % 20 != 0) continue;
             float damage = 1.5F * POWER[kind];
             switch (kind) {
-                case STORM -> fx(level, ParticleTypes.ELECTRIC_SPARK, v, 30);
+                case STORM -> fx(level, ParticleTypes.ELECTRIC_SPARK, v, 4);
                 case EMBER -> v.igniteForSeconds(3);
                 case ADAPT -> v.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 3));
                 case ELEMENT -> v.setTicksFrozen(200);
                 case COMMAND -> {
-                    fx(level, ParticleTypes.FLAME, v, 30);
+                    fx(level, ParticleTypes.FLAME, v, 4);
                     v.igniteForSeconds(4);
                     damage = 2 * POWER[kind];
                 }
@@ -252,10 +268,113 @@ public class Caster extends Zombie {
                     level.sendParticles(ParticleTypes.SWEEP_ATTACK, v.getX(), v.getY() + 1, v.getZ(), 6, 0.6, 0.6, 0.6, 0);
                     damage = 2.5F * POWER[kind];
                 }
-                default -> pull(v, cx, cz, 0.8);
+                default -> pull(v, cx, cz, 0.35);
             }
             hit(level, v, damage);
         }
+    }
+
+    private int activeDomains() {
+        ACTIVE.removeIf(c -> !c.isAlive() || c.domainTicks <= 0);
+        return ACTIVE.size();
+    }
+
+    /** Another live domain that overlaps this one, or null. */
+    private Caster rival() {
+        activeDomains();
+        for (Caster c : ACTIVE) {
+            double reach = RADII[kind] + RADII[c.kind];
+            if (c != this && c.level() == level() && (c.cx - cx) * (c.cx - cx) + (c.cz - cz) * (c.cz - cz) < reach * reach) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private boolean ownSide(LivingEntity v) {
+        Caster r = rival();
+        return r == null || Design.ownSide(v.getX(), v.getZ(), cx, cz, r.cx, r.cz);
+    }
+
+    /** Builds the boss's temple arena once, where it first appears. */
+    private void buildTemple(ServerLevel level) {
+        hasHome = true;
+        homeX = blockPosition().getX();
+        homeY = blockPosition().getY();
+        homeZ = blockPosition().getZ();
+        var floor = switch (kind) {
+            case STORM -> Blocks.PRISMARINE_BRICKS;
+            case EMBER -> Blocks.NETHER_BRICKS;
+            case ADAPT -> Blocks.QUARTZ_BLOCK;
+            case ELEMENT -> Blocks.PURPUR_BLOCK;
+            case COMMAND -> Blocks.SANDSTONE;
+            case GLOOM -> Blocks.POLISHED_BLACKSTONE_BRICKS;
+            case TELE -> Blocks.END_STONE_BRICKS;
+            case SLASH -> Blocks.RED_NETHER_BRICKS;
+            default -> Blocks.DEEPSLATE_BRICKS;
+        };
+        for (int x = -ARENA; x <= ARENA; x++) {
+            for (int z = -ARENA; z <= ARENA; z++) {
+                int sq = x * x + z * z;
+                if (sq > ARENA * ARENA) continue;
+                place(level, x, -1, z, floor);
+                for (int y = 0; y < 9; y++) place(level, x, y, z, Blocks.AIR);
+                if (sq > (ARENA - 1) * (ARENA - 1)) place(level, x, 0, z, floor); // low rim
+            }
+        }
+        for (int i = 0; i < 8; i++) { // pillars with lanterns
+            int x = (int) Math.round(Math.cos(i * Math.PI / 4) * 16);
+            int z = (int) Math.round(Math.sin(i * Math.PI / 4) * 16);
+            for (int y = 0; y < 6; y++) place(level, x, y, z, floor);
+            place(level, x, 6, z, Blocks.SEA_LANTERN);
+        }
+        // the boss's house: a shrine with a stepped roof at the north side
+        for (int y = 0; y < 5; y++) {
+            for (int x : new int[] {-5, 5}) {
+                place(level, x, y, -14, floor);
+                place(level, x, y, -8, floor);
+            }
+        }
+        for (int step = 0; step < 4; step++) {
+            for (int x = -6 + step; x <= 6 - step; x++) {
+                for (int z = -15 + step; z <= -7 - step; z++) place(level, x, 5 + step, z, floor);
+            }
+        }
+        place(level, 0, 0, -13, Blocks.SEA_LANTERN);
+    }
+
+    private void place(ServerLevel level, int x, int y, int z, net.minecraft.world.level.block.Block block) {
+        level.setBlock(new BlockPos(homeX + x, homeY + y, homeZ + z), block.defaultBlockState(), 2);
+    }
+
+    /** The boss can never leave its own arena. */
+    private void stayHome() {
+        double dx = getX() - (homeX + 0.5), dz = getZ() - (homeZ + 0.5);
+        double dist = Math.sqrt(dx * dx + dz * dz);
+        if (getY() < homeY - 4 || getY() > homeY + 25) {
+            teleportTo(homeX + 0.5, homeY, homeZ + 0.5);
+        } else if (dist > ARENA - 2) {
+            double f = (ARENA - 3) / dist;
+            teleportTo(homeX + 0.5 + dx * f, getY(), homeZ + 0.5 + dz * f);
+        }
+    }
+
+    @Override
+    protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        output.putBoolean("HasHome", hasHome);
+        output.putInt("HomeX", homeX);
+        output.putInt("HomeY", homeY);
+        output.putInt("HomeZ", homeZ);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        hasHome = input.getBooleanOr("HasHome", false);
+        homeX = input.getIntOr("HomeX", 0);
+        homeY = input.getIntOr("HomeY", 0);
+        homeZ = input.getIntOr("HomeZ", 0);
     }
 
     private boolean canAffect(LivingEntity v) {
@@ -322,9 +441,9 @@ public class Caster extends Zombie {
             default -> ParticleTypes.SQUID_INK;
         };
         level.sendParticles(particle, getX(), getY() + getBbHeight() / 2, getZ(),
-                kind == GLOOM ? 30 : 12, 0.6, getBbHeight() / 3, 0.6, 0.02);
+                kind == GLOOM ? 10 : 4, 0.6, getBbHeight() / 3, 0.6, 0.02);
         if (kind == GLOOM) {
-            level.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1, getZ(), 12, 0.8, 1, 0.8, 0.01);
+            level.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1, getZ(), 4, 0.8, 1, 0.8, 0.01);
         }
     }
 
@@ -349,10 +468,10 @@ public class Caster extends Zombie {
         if (kind == ADAPT && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
             // Every repeat of the same damage type hurts 15% less, up to 90%
             int seen = learned.getOrDefault(source.getMsgId(), 0);
-            boolean hurt = super.hurtServer(level, source, amount * (1 - Math.min(0.9F, seen * 0.15F)));
+            boolean hurt = super.hurtServer(level, source, amount * (1 - Math.min(0.5F, seen * 0.07F)));
             if (hurt) {
                 learned.put(source.getMsgId(), seen + 1);
-                if (seen == 5) say(level, "The Adapter has adapted to: " + source.getMsgId());
+                if (seen == 7) say(level, "The Adapter has adapted to: " + source.getMsgId());
             }
             return hurt;
         }

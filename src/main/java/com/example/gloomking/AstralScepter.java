@@ -72,10 +72,10 @@ public class AstralScepter extends Item {
         for (Field f : FIELDS) {
             if (f.level != level) continue;
             Vec3 c = f.center;
-            if (f.ticks % 10 == 0) Design.draw(level, c.x, c.y, c.z, 30, 9, f.ticks, true);
+            if (f.ticks % 10 == 0) Design.draw(level, c.x, c.y, c.z, 14, 9, f.ticks, true, Double.NaN, Double.NaN);
             if (f.ticks % 20 != 0) continue;
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class,
-                    new AABB(c, c).inflate(30), e -> e != f.owner && e.distanceToSqr(c) <= 900)) {
+                    new AABB(c, c).inflate(14), e -> e != f.owner && e.distanceToSqr(c) <= 196)) {
                 strike(level, f.owner, e, DOMAIN * PLAYER_BONUS);
             }
         }

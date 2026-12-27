@@ -11,36 +11,39 @@ public final class Design {
             0xCC0022, 0xFF66CC, 0xEEEEEE, 0x5522FF, 0x33FFDD};
     static final int[] POINTS = {5, 7, 8, 9, 12, 6, 10, 11, 4, 8};
 
-    static void draw(ServerLevel level, double x, double y, double z, double r, int kind, long time, boolean dome) {
+    /** Light version: at most about 200 particles, drawn once per second. */
+    static void draw(ServerLevel level, double x, double y, double z, double r, int kind, long time, boolean dome, double ox, double oz) {
+        // ox/oz = centre of a rival domain (NaN = none): only draw our own half
+        cx = x; cz = z; rx = ox; rz = oz;
         var main = new DustParticleOptions(COLORS[kind], 4.0F);
-        var accent = new DustParticleOptions(0xFFFFFF, 2.5F);
         double spin = time * 0.01;
-        ring(level, main, x, y + 0.3, z, r);
-        ring(level, accent, x, y + 0.3, z, r * 0.92);
-        ring(level, main, x, y + 0.3, z, r * 0.4);
-        int n = POINTS[kind];
-        int skip = Math.max(2, n / 2 - 1);
-        for (int i = 0; i < n; i++) {
-            double a = spin + Math.PI * 2 * i / n;
-            double b = spin + Math.PI * 2 * (i + skip) / n;
-            line(level, main, x + Math.cos(a) * r * 0.92, y + 0.3, z + Math.sin(a) * r * 0.92,
-                    x + Math.cos(b) * r * 0.92, y + 0.3, z + Math.sin(b) * r * 0.92);
-            // glowing obelisk on every point of the star
-            line(level, accent, x + Math.cos(a) * r * 0.92, y, z + Math.sin(a) * r * 0.92,
-                    x + Math.cos(a) * r * 0.92, y + 10, z + Math.sin(a) * r * 0.92);
+        for (int i = 0; i < 72; i++) { // outer circle
+            double a = Math.PI * 2 * i / 72;
+            put(level, main, x + Math.cos(a) * r, y + 0.5, z + Math.sin(a) * r);
         }
-        line(level, accent, x, y + 14, z, x, y + 30, z);
-        ring(level, main, x, y + 20, z, r * 0.2);
-        ring(level, accent, x, y + 24, z, r * 0.12);
-        if (dome) {
-            for (int m = 0; m < 12; m++) {
-                double a = Math.PI * 2 * m / 12 - spin;
-                for (double t = 0; t <= Math.PI / 2; t += 2.0 / r) {
-                    put(level, main, x + Math.cos(a) * Math.cos(t) * r, y + Math.sin(t) * r * 0.6,
-                            z + Math.sin(a) * Math.cos(t) * r);
-                }
+        int n = POINTS[kind];
+        for (int i = 0; i < n; i++) { // star sigil and pillars
+            double a = spin + Math.PI * 2 * i / n;
+            double c = spin + Math.PI * 2 * (i + Math.max(2, n / 2 - 1)) / n;
+            for (int k = 0; k < 8; k++) {
+                double f = k / 8.0;
+                put(level, main, x + (Math.cos(a) * (1 - f) + Math.cos(c) * f) * r * 0.6, y + 0.5,
+                        z + (Math.sin(a) * (1 - f) + Math.sin(c) * f) * r * 0.6);
+            }
+            for (int h = 1; h <= (dome ? 4 : 2); h++) {
+                put(level, main, x + Math.cos(a) * r, y + h * 2.5, z + Math.sin(a) * r);
             }
         }
+        rx = Double.NaN;
+        rz = Double.NaN;
+    }
+
+    private static double cx, cz, rx = Double.NaN, rz = Double.NaN;
+
+    /** True if the point is nearer to (ax, az) than to the rival centre. */
+    static boolean ownSide(double x, double z, double ax, double az, double bx, double bz) {
+        return Double.isNaN(bx) || (x - ax) * (x - ax) + (z - az) * (z - az)
+                <= (x - bx) * (x - bx) + (z - bz) * (z - bz);
     }
 
     static void ring(ServerLevel level, ParticleOptions p, double x, double y, double z, double r) {
@@ -60,6 +63,7 @@ public final class Design {
     }
 
     private static void put(ServerLevel level, ParticleOptions p, double x, double y, double z) {
+        if (!ownSide(x, z, cx, cz, rx, rz)) return;
         level.sendParticles(p, true, false, x, y, z, 1, 0, 0, 0, 0);
     }
 }
