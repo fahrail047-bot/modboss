@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "gloomking",
+  "version": "${version}",
+  "name": "Gloom King",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.example.gloomking.GloomKingMod"],
+    "client": ["com.example.gloomking.GloomKingClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.1.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
