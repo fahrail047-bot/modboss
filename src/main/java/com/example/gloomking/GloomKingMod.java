@@ -1,6 +1,8 @@
 package com.example.gloomking;
 
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.world.item.Item;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -21,6 +23,11 @@ public class GloomKingMod implements ModInitializer {
     public static final EntityType<Caster> REAVER = caster("blade_reaver", 7);
     public static final EntityType<Caster> WARDEN = caster("gravity_warden", 8);
 
+    private static final ResourceKey<Item> SCEPTER_KEY = ResourceKey.create(
+            Registries.ITEM, Identifier.fromNamespaceAndPath("gloomking", "astral_scepter"));
+    public static final Item SCEPTER = Registry.register(BuiltInRegistries.ITEM, SCEPTER_KEY,
+            new AstralScepter(new Item.Properties().setId(SCEPTER_KEY).stacksTo(1)));
+
     private static EntityType<Caster> caster(String name, int kind) {
         ResourceKey<EntityType<?>> key = ResourceKey.create(
                 Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("gloomking", name));
@@ -31,6 +38,7 @@ public class GloomKingMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        ServerTickEvents.END_LEVEL_TICK.register(AstralScepter::tick);
         FabricDefaultAttributeRegistry.register(ORACLE, Caster.attributes(1.5));
         FabricDefaultAttributeRegistry.register(TYRANT, Caster.attributes(2.0));
         FabricDefaultAttributeRegistry.register(ADAPTER, Caster.attributes(1.7));
